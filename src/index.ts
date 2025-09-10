@@ -11,8 +11,23 @@
  * Learn more at https://developers.cloudflare.com/workers/
  */
 
+import { APIInteraction } from 'discord-api-types/v10';
+import { ApplicationCommandHandler } from './handlers/application-command';
+import { verify } from './middlewares/discord-verify';
+import { InteractionHandler } from './handlers';
+
 export default {
 	async fetch(request, env, ctx): Promise<Response> {
+		const url = new URL(request.url);
+		if (url.pathname === '/interactions') {
+			const verified = await verify(request, env);
+			if (verified instanceof Response) return verified;
+			const interaction = (await request.json()) as APIInteraction;
+			return new Response(JSON.stringify(await InteractionHandler(interaction, env, ctx)), {
+				status: 200,
+				headers: { 'Content-Type': 'application/json' },
+			});
+		}
 		return new Response('Hello World!');
 	},
 } satisfies ExportedHandler<Env>;
