@@ -2,9 +2,7 @@ import {
 	APIApplicationCommandInteractionDataBasicOption,
 	APIChatInputApplicationCommandInteraction,
 	APIInteraction,
-	APIInteractionResponse,
 	ApplicationCommandType,
-	ComponentType,
 	InteractionResponseType,
 	MessageFlags,
 	Routes,
@@ -13,12 +11,16 @@ import { IInteractionHandler } from './interface';
 import { resolveOption, resolveSubs } from '../services/utils';
 import { MangaService } from '../services/manga';
 import { Rest } from '../services/discord';
+
 import { createMangaReaderComponents } from '../services/manga-reader';
+import { ReadingStatusService } from '../services/reading-status';
 
 export class ApplicationCommandHandler implements IInteractionHandler<ApplicationCommandHandler> {
 	mangaService: MangaService;
-	constructor(private env: Env, private ctx: ExecutionContext, private rest: Rest) {
+	readingStatus: ReadingStatusService;
+	constructor(private env: Env, private ctx: ExecutionContext, private rest: Rest, private db: D1Database) {
 		this.mangaService = new MangaService(env);
+		this.readingStatus = new ReadingStatusService(db);
 	}
 	async base(inter: APIChatInputApplicationCommandInteraction) {
 		this.ctx.waitUntil(
@@ -43,8 +45,16 @@ export class ApplicationCommandHandler implements IInteractionHandler<Applicatio
 	}
 
 	async manga({ interaction, subcommand, options }: ApplicationCommandHandlerOptions) {
+		const userId = interaction.member?.user.id || interaction.user?.id;
+		if (!userId) {
+			return {
+				type: InteractionResponseType.ChannelMessageWithSource as const,
+				data: { content: 'Could not determine user.' },
+			};
+		}
+
+		const manga = options.find((o) => o.name === 'manga')!;
 		if (subcommand === 'read') {
-			const manga = options.find((o) => o.name === 'manga')!;
 			const chapter = options.find((o) => o.name === 'chapter')!;
 			this.ctx.waitUntil(
 				(async () => {
@@ -56,14 +66,57 @@ export class ApplicationCommandHandler implements IInteractionHandler<Applicatio
 						});
 						return;
 					}
+					const ch = m.chapters!.find((i) => i.id === (chapter.value as string))!;
+					await this.readingStatus.setStatus(userId, m, ch, 1);
+
 					const components = createMangaReaderComponents({
 						manga: m,
-						chapter: m.chapters!.find((i) => i.id === (chapter.value as string))!,
+						chapter: ch,
 						pages,
 						currentPage: 1,
 					});
 
-					const r = await this.rest.patch(Routes.webhookMessage(this.env.APP_ID, interaction.token), {
+					await this.rest.patch(Routes.webhookMessage(this.env.APP_ID, interaction.token), {
+						components: [components],
+						flags: MessageFlags.IsComponentsV2,
+					});
+				})()
+			);
+			return {
+				type: InteractionResponseType.DeferredChannelMessageWithSource as const,
+			};
+		}
+
+		if (subcommand === 'continue') {
+			this.ctx.waitUntil(
+				(async () => {
+					const statusList = await this.readingStatus.listStatus(userId);
+					const [mv, ch, pg] = (manga.value as string).split(';');
+					if (mv === 'null') {
+						await this.rest.patch(Routes.webhookMessage(this.env.APP_ID, interaction.token), {
+							content: 'No reading history found.',
+						});
+						return;
+					}
+					const m = await this.mangaService.getManga(mv);
+					const pages = await this.mangaService.getChapter(ch);
+
+					if (!m || !pages || !pages.length) {
+						await this.rest.patch(Routes.webhookMessage(this.env.APP_ID, interaction.token), {
+							content: 'Error loading manga data!',
+						});
+						return;
+					}
+					const chData = m.chapters!.find((i) => i.id === ch)!;
+
+					const components = createMangaReaderComponents({
+						manga: m,
+						chapter: chData,
+						pages,
+						currentPage: parseInt(pg),
+					});
+
+					await this.rest.patch(Routes.webhookMessage(this.env.APP_ID, interaction.token), {
 						components: [components],
 						flags: MessageFlags.IsComponentsV2,
 					});

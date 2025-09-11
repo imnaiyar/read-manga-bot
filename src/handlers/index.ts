@@ -9,7 +9,7 @@ export function InteractionHandler(interaction: APIInteraction, env: Env, ctx: E
 	const rest = new Rest(env);
 	switch (type) {
 		case InteractionType.ApplicationCommand:
-			return new ApplicationCommandHandler(env, ctx, rest).handler(interaction);
+			return new ApplicationCommandHandler(env, ctx, rest, env.db).handler(interaction);
 
 		case InteractionType.ApplicationCommandAutocomplete:
 			return new AutocompleteHandler(env, ctx).handler(interaction);

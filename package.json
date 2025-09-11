@@ -7,7 +7,10 @@
 		"dev": "wrangler dev",
 		"start": "wrangler dev",
 		"test": "vitest",
-		"cf-typegen": "wrangler types"
+		"cf-typegen": "wrangler types",
+		"db:migrate": "wrangler d1 migrations apply manga-bot",
+		"db:migrate:local": "wrangler d1 migrations apply manga-bot --local",
+		"db:create-migration": "wrangler d1 migrations create manga-bot"
 	},
 	"devDependencies": {
 		"@cloudflare/vitest-pool-workers": "^0.8.19",

@@ -10,6 +10,7 @@ import {
 } from 'discord-api-types/v10';
 import { IInteractionHandler } from './interface';
 import { MangaService } from '../services/manga';
+import { ReadingStatusService } from '../services/reading-status';
 
 type AutoCompoleteHandlerData = {
 	options: APIApplicationCommandInteractionDataBasicOption<InteractionType.ApplicationCommandAutocomplete>[];
@@ -21,10 +22,13 @@ type AutoCompoleteHandlerData = {
 
 export class AutocompleteHandler implements IInteractionHandler<AutocompleteHandler> {
 	private mangaService: MangaService;
+	private readingStatus: ReadingStatusService;
 	constructor(private env: Env, private ctx: ExecutionContext) {
 		this.mangaService = new MangaService(env);
+		this.readingStatus = new ReadingStatusService(env.db);
 	}
-	async manga({ focused, subcommand, options }: AutoCompoleteHandlerData): Promise<APIInteractionResponse> {
+	async manga({ focused, subcommand, options, interaction }: AutoCompoleteHandlerData): Promise<APIInteractionResponse> {
+		const user = interaction.member?.user || interaction.user!;
 		const query = focused.value;
 		const now = Date.now();
 		const choices: APIApplicationCommandOptionChoice[] = [];
@@ -65,7 +69,18 @@ export class AutocompleteHandler implements IInteractionHandler<AutocompleteHand
 		}
 
 		if (subcommand === 'continue') {
-			choices.push({ name: 'Not implemented yet', value: 'null' });
+			const s = await this.readingStatus.listStatus(user.id);
+			if (!s.length) choices.push({ name: 'No reading history found', value: 'null' });
+
+			choices.push(
+				...s
+					.filter((status) => status.manga_name.includes(query as string) || status.chapter_name.includes(query as string))
+					.map((status) => ({
+						name: `${status.manga_name} - ${status.chapter_name} (Page ${status.page})`,
+						value: `${status.manga_id};${status.chapter_id};${status.page}`,
+					}))
+					.slice(0, 25)
+			);
 		}
 
 		return {

@@ -10,12 +10,14 @@ import { IInteractionHandler } from './interface';
 import { MangaService } from '../services/manga';
 import { Rest } from '../services/discord';
 import { createMangaReaderComponents, parseMangaButtonId, parseMangaSelectId } from '../services/manga-reader';
+import { ReadingStatusService } from '../services/reading-status';
 
 export class MessageComponentHandler implements IInteractionHandler<MessageComponentHandler> {
 	mangaService: MangaService;
-
+	readingStatus: ReadingStatusService;
 	constructor(private env: Env, private ctx: ExecutionContext, private rest: Rest) {
 		this.mangaService = new MangaService(env);
+		this.readingStatus = new ReadingStatusService(env.db);
 	}
 
 	async mangaNavigation(interaction: APIMessageComponentInteraction): Promise<APIInteractionResponse> {
@@ -35,7 +37,7 @@ export class MessageComponentHandler implements IInteractionHandler<MessageCompo
 
 	private async handleMangaButton(interaction: APIMessageComponentInteraction): Promise<APIInteractionResponse> {
 		const { mangaId, chapter, page } = parseMangaButtonId(interaction.data.custom_id);
-
+		const userId = interaction.member?.user.id || interaction.user!.id;
 		this.ctx.waitUntil(
 			(async () => {
 				try {
@@ -59,6 +61,7 @@ export class MessageComponentHandler implements IInteractionHandler<MessageCompo
 						components: [components],
 						flags: MessageFlags.IsComponentsV2,
 					});
+					await this.readingStatus.setStatus(userId, manga, manga.chapters!.find((i) => i.id === chapter)!, page);
 				} catch (error) {
 					console.error('Error handling manga button:', error);
 					await this.rest.patch(Routes.webhookMessage(this.env.APP_ID, interaction.token), {
@@ -83,6 +86,7 @@ export class MessageComponentHandler implements IInteractionHandler<MessageCompo
 
 		const selectedPage = parseInt(interaction.data.values[0], 10);
 		const { mangaId, chapter } = parseMangaSelectId(interaction.data.custom_id);
+		const userId = interaction.member?.user.id || interaction.user!.id;
 
 		this.ctx.waitUntil(
 			(async () => {
@@ -107,6 +111,8 @@ export class MessageComponentHandler implements IInteractionHandler<MessageCompo
 						components: [components],
 						flags: MessageFlags.IsComponentsV2,
 					});
+
+					await this.readingStatus.setStatus(userId, manga, manga.chapters!.find((i) => i.id === chapter)!, selectedPage);
 				} catch (error) {
 					console.error('Error handling manga select:', error);
 					await this.rest.patch(Routes.webhookMessage(this.env.APP_ID, interaction.token), {
